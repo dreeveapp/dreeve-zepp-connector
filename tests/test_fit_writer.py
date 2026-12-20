@@ -124,6 +124,43 @@ def test_build_fit_drops_out_of_range_interpolated_values():
     assert record.cadence is None
 
 
+def test_build_fit_drops_out_of_range_summary_step_length():
+    # Seen live: a ride's summary carried avg_stride_length=265140 (cm),
+    # ×10 = 2651400 mm - far past FIT's uint16 avg_step_length range, which
+    # crashed fit-tool's encoder and the whole export. Out-of-range summary
+    # values must be dropped instead.
+    summary = {
+        "trackid": str(START_TRACKID),
+        "type": 9,  # outdoor cycling
+        "dis": 30000,
+        "calorie": 600,
+        "avg_heart_rate": 140,
+        "avg_stride_length": 265140,
+    }
+
+    data = build_fit(summary, [])  # must not raise
+
+    session, lap = _session_and_lap(data)
+    assert session.avg_step_length is None
+    assert lap.avg_step_length is None
+
+
+def test_build_fit_keeps_in_range_summary_step_length():
+    # A real running stride (~120 cm) is still converted to mm and used.
+    summary = {
+        "trackid": str(START_TRACKID),
+        "type": 1,
+        "dis": 5000,
+        "calorie": 300,
+        "avg_heart_rate": 150,
+        "avg_stride_length": 120,
+    }
+
+    session, _ = _session_and_lap(build_fit(summary, []))
+
+    assert session.avg_step_length == 1200
+
+
 def test_build_fit_prefers_decoded_distance_over_haversine():
     # Points ~0.001 deg apart (~111m via haversine) but the decoder reports
     # real, sensor-fused distance - that value must win, not get silently

@@ -405,21 +405,30 @@ def build_fit(
 
     start_ms, end_ms = _millis(start_time), _millis(end_time)
     total_elapsed_s = max((end_ms - start_ms) / 1000, 0.0)
+    # Every summary field ends up in a fixed-width FIT integer field, and
+    # Zepp's summary values are not guaranteed to be in that field's range
+    # (seen live: a ride's avg_stride_length=265140, ×10 = 2651400 mm, which
+    # fit-tool rejects as out of uint16 range - crashing the whole export).
+    # Drop out-of-range values per-field instead, same as decoded points.
     total_calories = _to_int(summary.get("calorie"))
+    total_calories = _in_range(total_calories, 0, 65535)
     avg_heart_rate = _to_int(summary.get("avg_heart_rate"))
+    avg_heart_rate = _in_range(avg_heart_rate, 1, 255)
     max_heart_rate = _to_int(summary.get("max_heart_rate"))
-    max_heart_rate = max_heart_rate if max_heart_rate and max_heart_rate > 0 else None
+    max_heart_rate = _in_range(max_heart_rate, 1, 255)
     avg_power = _to_int(summary.get("average_power"))
-    avg_power = avg_power if avg_power and avg_power > 0 else None
+    avg_power = _in_range(avg_power, 1, 65535)
     max_power = _to_int(summary.get("max_power"))
-    max_power = max_power if max_power and max_power > 0 else None
+    max_power = _in_range(max_power, 1, 65535)
     # avg_cadence/max_cadence in the summary are always 0 in practice
     # (confirmed live) - unlike avg_heart_rate/max_heart_rate, not usable.
     # avg_stride_length is real, but in centimeters like altitude - matches
     # a real Zepp-app FIT export's avg_step_length (millimeters) exactly
-    # once ×10'd.
+    # once ×10'd. Only trust it when it's a plausible stride length (same
+    # 1..3000 mm bound used for per-point step_length), not for every
+    # workout type - rides carry a large unrelated value here.
     avg_stride_cm = _to_int(summary.get("avg_stride_length"))
-    summary_avg_step_length = avg_stride_cm * 10 if avg_stride_cm and avg_stride_cm > 0 else None
+    summary_avg_step_length = _in_range(avg_stride_cm * 10 if avg_stride_cm else None, 1, 3000)
 
     builder = FitFileBuilder(auto_define=True, min_string_size=50)
 
